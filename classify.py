@@ -88,13 +88,15 @@ def ask_claude(client, ticket_text):
     """
     response = client.messages.create(
         model=MODEL,
-        max_tokens=300,
+        max_tokens=2048,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": f"Ticket:\n{ticket_text}"}],
     )
     text_parts = [block.text for block in response.content if block.type == "text"]
     if not text_parts:
-        raise ValueError("Claude response contained no text block")
+        raise ValueError(
+            f"Claude response contained no text block (stop_reason={response.stop_reason!r})"
+        )
     return "".join(text_parts)
 
 

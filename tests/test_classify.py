@@ -38,11 +38,13 @@ class FakeClient:
             raise TypeError(f"Unexpected keyword arguments: {unexpected}")
         self.calls += 1
         reply = self.replies.pop(0) if self.replies else self.default
-        if isinstance(reply, list):          # pre-built block list
-            content = reply
-        else:                                # plain text string → single text block
-            content = [_text_block(reply)]
-        return SimpleNamespace(content=content)
+        if isinstance(reply, tuple):         # (block_list, stop_reason)
+            content, stop_reason = reply
+        elif isinstance(reply, list):        # pre-built block list, default stop_reason
+            content, stop_reason = reply, "end_turn"
+        else:                               # plain text string → single text block
+            content, stop_reason = [_text_block(reply)], "end_turn"
+        return SimpleNamespace(content=content, stop_reason=stop_reason)
 
     default = json.dumps({
         "category": "Hardware",
@@ -176,4 +178,12 @@ def test_ask_claude_raises_if_no_text_block():
     """ask_claude must raise ValueError when the response has no text block at all."""
     client = FakeClient([[_thinking_block("thinking only, no text block")]])
     with pytest.raises((ValueError, RuntimeError)):
+        classify.classify_ticket(client, "Some ticket.")
+
+
+def test_ask_claude_error_message_includes_stop_reason():
+    """When max_tokens is exhausted the error message must name the stop_reason."""
+    # Simulate a response that hit the token limit before producing a text block
+    client = FakeClient([([_thinking_block("still reasoning...")], "max_tokens")])
+    with pytest.raises((ValueError, RuntimeError), match="max_tokens"):
         classify.classify_ticket(client, "Some ticket.")
