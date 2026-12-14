@@ -1,0 +1,10 @@
+tickets.db
+__pycache__/
+.pytest_cache/
+
+# Never commit real secrets
+.env
+*.env
+
+# Claude Code session data
+.claude/

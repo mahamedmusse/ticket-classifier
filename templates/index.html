@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IT Ticket Classifier</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f4f8;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+      color: #1a202c;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      color: #2d3748;
+    }
+    header p {
+      margin-top: .4rem;
+      color: #718096;
+      font-size: .95rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,.08);
+      padding: 2rem;
+      width: 100%;
+      max-width: 680px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: .5rem;
+      color: #2d3748;
+    }
+
+    textarea {
+      width: 100%;
+      height: 160px;
+      padding: .75rem 1rem;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: .95rem;
+      resize: vertical;
+      transition: border-color .2s;
+      font-family: inherit;
+      color: #2d3748;
+    }
+    textarea:focus {
+      outline: none;
+      border-color: #667eea;
+    }
+
+    .char-count {
+      text-align: right;
+      font-size: .8rem;
+      color: #a0aec0;
+      margin-top: .25rem;
+    }
+    .char-count.warn { color: #e53e3e; }
+
+    button {
+      display: block;
+      width: 100%;
+      margin-top: 1.25rem;
+      padding: .85rem;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .2s;
+    }
+    button:hover:not(:disabled) { opacity: .9; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+
+    /* Result card */
+    #result {
+      display: none;
+      margin-top: 1.5rem;
+      padding: 1.25rem 1.5rem;
+      border-radius: 8px;
+      background: #f7fafc;
+      border-left: 4px solid #667eea;
+    }
+    #result.error { border-left-color: #e53e3e; background: #fff5f5; }
+
+    .category-badge {
+      display: inline-block;
+      padding: .3rem .9rem;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: .85rem;
+      letter-spacing: .03em;
+      margin-bottom: .75rem;
+    }
+    .badge-Hardware      { background: #fefcbf; color: #744210; }
+    .badge-Software      { background: #bee3f8; color: #2a4365; }
+    .badge-Network       { background: #c6f6d5; color: #22543d; }
+    .badge-Account-Access{ background: #fed7e2; color: #702459; }
+    .badge-Service-Request{ background: #e9d8fd; color: #44337a; }
+
+    .result-label { font-size: .75rem; font-weight: 600; color: #a0aec0; text-transform: uppercase; letter-spacing: .05em; }
+    .result-value { font-size: 1rem; color: #2d3748; margin-top: .15rem; }
+
+    .latency { margin-top: .75rem; font-size: .78rem; color: #a0aec0; }
+
+    /* Spinner */
+    .spinner {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin-right: .5rem;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Category legend */
+    .legend {
+      margin-top: 2rem;
+      width: 100%;
+      max-width: 680px;
+    }
+    .legend h3 {
+      font-size: .85rem;
+      font-weight: 600;
+      color: #a0aec0;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      margin-bottom: .75rem;
+    }
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: .5rem;
+    }
+    .legend-item {
+      background: #fff;
+      border-radius: 8px;
+      padding: .6rem .9rem;
+      font-size: .82rem;
+      color: #4a5568;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06);
+    }
+
+    footer {
+      margin-top: 3rem;
+      font-size: .78rem;
+      color: #cbd5e0;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>IT Ticket Classifier</h1>
+    <p>Paste any IT support ticket and Claude will instantly categorise it.</p>
+  </header>
+
+  <div class="card">
+    <label for="ticket">Support ticket text</label>
+    <textarea id="ticket" placeholder="e.g. My laptop screen went black after the last Windows update and won't turn on…" maxlength="2000"></textarea>
+    <div class="char-count" id="charCount">0 / 2000</div>
+
+    <button id="classifyBtn" onclick="classifyTicket()">Classify ticket</button>
+
+    <div id="result"></div>
+  </div>
+
+  <div class="legend">
+    <h3>Categories</h3>
+    <div class="legend-grid">
+      {% for cat in categories %}
+      <div class="legend-item">{{ cat }}</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <footer>Powered by Claude &mdash; API key is server-side only and never exposed to your browser.</footer>
+
+  <script>
+    const textarea   = document.getElementById("ticket");
+    const charCount  = document.getElementById("charCount");
+    const btn        = document.getElementById("classifyBtn");
+    const resultBox  = document.getElementById("result");
+
+    textarea.addEventListener("input", () => {
+      const len = textarea.value.length;
+      charCount.textContent = `${len} / 2000`;
+      charCount.classList.toggle("warn", len > 1800);
+    });
+
+    // Allow Ctrl+Enter / Cmd+Enter to submit
+    textarea.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") classifyTicket();
+    });
+
+    async function classifyTicket() {
+      const text = textarea.value.trim();
+      if (!text) {
+        showError("Please enter some ticket text first.");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Classifying…';
+      resultBox.style.display = "none";
+
+      try {
+        const res = await fetch("/api/classify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket_text: text }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok || data.error) {
+          showError(data.error || "An unexpected error occurred.");
+        } else {
+          showResult(data);
+        }
+      } catch (err) {
+        showError("Network error — please check your connection and try again.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Classify ticket";
+      }
+    }
+
+    function showResult({ category, summary, latency_ms }) {
+      const badgeClass = "badge-" + category.replace(/\s+/g, "-");
+      resultBox.className = "";
+      resultBox.innerHTML = `
+        <span class="category-badge ${badgeClass}">${category}</span>
+        <div class="result-label">Summary</div>
+        <div class="result-value">${escHtml(summary)}</div>
+        ${latency_ms ? `<div class="latency">Response time: ${latency_ms} ms</div>` : ""}
+      `;
+      resultBox.style.display = "block";
+    }
+
+    function showError(msg) {
+      resultBox.className = "error";
+      resultBox.innerHTML = `<div class="result-value">⚠ ${escHtml(msg)}</div>`;
+      resultBox.style.display = "block";
+    }
+
+    function escHtml(str) {
+      return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,21 @@
+ticket_id,ticket_text,my_label
+1,"My laptop won't turn on at all, even when it's plugged in. The charging light doesn't come on.",Hardware
+2,"My monitor keeps flickering and now there's a green line across the middle of the screen.",Hardware
+3,"I spilled coffee on my keyboard yesterday and now several keys stick or don't type.",Hardware
+4,"The printer on the 2nd floor jams every time someone prints double-sided.",Hardware
+5,"Excel crashes every time I open the Q4 budget file. Other spreadsheets open fine.",Software
+6,"Outlook keeps telling me to install an update, but the update fails with error 0x80070005.",Software
+7,"My webcam works in the Camera app, but in Teams meetings it just shows a black screen.",Software
+8,"When I work from home the VPN disconnects about every 10 minutes and I lose my session.",Network
+9,"Wi-Fi in conference room B is extremely slow. Video calls keep freezing in there.",Network
+10,"I can't open the shared drive \\fileserver\finance. It says 'network path not found'.",Network
+11,"I forgot my password and now my account is locked after too many attempts.",Account Access
+12,"I got a new phone and my MFA codes aren't coming through, so I can't sign in.",Account Access
+13,"We have a new hire starting Monday who needs a laptop, an email account, and Salesforce access.",Service Request
+14,"Please install Tableau Desktop on my computer. My manager already approved it.",Service Request
+15,"Could I get a second monitor for my desk? It would really help with my workflow.",Service Request
+16,"I moved to the sales team and now Salesforce says 'insufficient privileges' when I open reports.",Account Access
+17,"My laptop has been really slow since the last Windows update and the fan is constantly loud.",Software
+18,"The desk phone at the front reception has no dial tone this morning.",Hardware
+19,"The vendor portal website is blocked. I get a page saying 'access denied by web filter policy'.",Network
+20,"Please add me to the Marketing team email distribution list.",Service Request
