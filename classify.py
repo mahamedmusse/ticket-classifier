@@ -73,7 +73,6 @@ def ask_claude(client, ticket_text):
     response = client.messages.create(
         model=MODEL,
         max_tokens=150,
-        temperature=0,  # same input -> same answer, so results are repeatable
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": f"Ticket:\n{ticket_text}"}],
     )

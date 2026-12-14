@@ -18,7 +18,12 @@ class FakeClient:
         self.calls = 0
         self.messages = self
 
+    _ALLOWED = {"model", "max_tokens", "system", "messages"}
+
     def create(self, **kwargs):
+        unexpected = set(kwargs) - self._ALLOWED
+        if unexpected:
+            raise TypeError(f"Unexpected keyword arguments: {unexpected}")
         self.calls += 1
         text = self.replies.pop(0) if self.replies else self.default
         return SimpleNamespace(content=[SimpleNamespace(text=text)])

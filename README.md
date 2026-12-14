@@ -125,7 +125,6 @@ ORDER BY tickets DESC, category;
 
 - **Fixed category list + definitions in the prompt** — the model can't invent new categories.
 - **JSON output + validation** — LLM output is untrusted input; validate before storing.
-- **temperature = 0** — same ticket → same answer, results are repeatable.
 - **Retry once on bad output** — one bad reply doesn't crash the batch.
 - **Idempotent CLI** — skips already-classified tickets unless `--rerun` is passed.
 - **Tests use a fake client** — all 14 tests run without an API key.
