@@ -1,35 +1,108 @@
-# AI Ticket Classifier (Python + SQL + Claude)
+# IT Ticket Classifier (Python + Flask + Claude)
 
-Sorts IT help desk tickets with Claude, stores the results in SQLite, and checks Claude's
-answers against my own labels.
+Classifies IT help desk tickets into one of five categories using Claude, then stores
+the results in SQLite.  Ships as both a command-line script (`classify.py`) and a
+public web app (`app.py`).
 
-**Stack:** Python, SQLite, Anthropic Claude API, pytest
+**Stack:** Python · Flask · SQLite · Anthropic Claude API · pytest
+
+---
 
 ## How it works
 
-1. `tickets.csv` has 20 fictional IT tickets. I labeled each one myself (`my_label`) **before**
-   running the model, so my labels are an independent answer key.
-2. `classify.py` sends each ticket to Claude and asks for JSON:
+1. `tickets.csv` contains 20 fictional IT tickets, each pre-labelled by hand (`my_label`)
+   as an independent answer key.
+2. `classify.py` (CLI) or `app.py` (web) sends each ticket to Claude and asks for JSON:
    `{"category": ..., "summary": ...}`.
-3. The reply is validated: it must be JSON, the category must be one of 5 allowed values, and
-   the summary can't be empty. If the reply is malformed, it retries once.
-4. Results are saved in the `predictions` table in `tickets.db`.
-5. `queries.sql` counts tickets by category, calculates accuracy against my labels, and lists
-   the mismatches.
+3. The reply is validated: it must be JSON, the category must be one of 5 allowed values,
+   and the summary can't be empty.  If the reply is malformed it retries once.
+4. CLI results are saved in `tickets.db`; the web app returns JSON directly.
+5. `queries.sql` counts tickets by category, calculates accuracy, and lists mismatches.
 
 **Categories:** Hardware · Software · Network · Account Access · Service Request
 
-## Run it
+---
+
+## Run the CLI
 
 ```bash
-pip install anthropic pytest
-export ANTHROPIC_API_KEY=sk-ant-...    # Windows PowerShell: $env:ANTHROPIC_API_KEY="sk-ant-..."
+pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...    # Windows: $env:ANTHROPIC_API_KEY="sk-ant-..."
 python classify.py                     # classify + print the report
-python classify.py --rerun             # classify everything again
-python -m pytest -q                    # 8 tests, no API key needed (uses a fake client)
+python classify.py --rerun             # re-classify everything
+python -m pytest -q                    # 14 tests, no API key needed
 ```
 
-The model defaults to `claude-haiku-5-5`. To change it, set `CLAUDE_MODEL`.
+The model defaults to `claude-haiku-5-5`.  Override with `CLAUDE_MODEL=<model-id>`.
+
+## Run the web app locally
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+python app.py                          # starts on http://localhost:5000
+```
+
+---
+
+## Deploy
+
+### One-click on Render (free tier)
+
+1. Push this repo to GitHub (the `.gitignore` blocks all secret files).
+2. Go to **render.com → New → Blueprint** and connect your GitHub repo.
+   Render reads `render.yaml` automatically.
+3. In the Render dashboard for your new service, go to **Environment** and add:
+   ```
+   ANTHROPIC_API_KEY = sk-ant-your-real-key-here
+   ```
+   This is set as a *secret variable* — Render encrypts it at rest and it never
+   appears in logs, build output, or any file in the repo.
+4. Click **Deploy**.  Render gives you a public URL like
+   `https://ticket-classifier.onrender.com`.
+
+### Manual (any platform)
+
+```bash
+pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...   # set once on the server, NOT in a file
+gunicorn app:app --workers 1
+```
+
+---
+
+## Security
+
+### API key protection
+
+| Layer | What it does |
+|-------|-------------|
+| Server-side only | The key is read from an environment variable at startup. It is never embedded in code, never written to a file, never sent in any HTTP response. |
+| `.gitignore` | Blocks `.env` and `.claude/` from ever being committed. |
+| Browser isolation | The browser talks to `POST /api/classify` on *your* server; it never contacts Anthropic directly. |
+| `render.yaml` | `sync: false` on the key means it must be entered manually in the Render secrets vault, not synced from the repo. |
+
+### Rate limiting
+
+To prevent someone from burning through your Anthropic quota the API endpoint is
+double-limited:
+
+| Limit | Scope |
+|-------|-------|
+| 10 requests / minute | Per visitor IP |
+| 100 requests / day | Per visitor IP |
+| 300 requests / day | Global across all visitors |
+
+When a limit is hit the server returns HTTP 429 with a JSON error body (never a
+bare HTML page).  `ProxyFix` ensures the real visitor IP is used even behind
+Render's load balancer.
+
+### Spending cap
+
+Set a **monthly spend limit** in the Anthropic console
+(console.anthropic.com → Billing → Usage limits) so that even if the rate limits
+are somehow exhausted, your bill is capped at a known maximum.
+
+---
 
 ## The SQL that answers "count tickets by category"
 
@@ -47,38 +120,12 @@ ORDER BY tickets DESC, category;
   - My label: ______ · Claude: ______
   - Why: ______
   - Who's right? ______
-  - Fix: ______
 
-## Talking points
+## Design notes
 
-**Design choices**
-
-- **Fixed category list + definitions in the prompt:** the model can't invent new categories,
-  and the definitions remove guesswork.
-- **JSON output + validation:** LLM output is untrusted input, so I check it before it goes into
-  the database.
-- **temperature = 0:** the same ticket gets the same answer, so results are repeatable.
-- **Retry once on bad output:** one bad reply doesn't crash the batch, and failures are logged.
-- **Skips tickets that are already classified:** rerunning doesn't waste API calls (it's
-  idempotent).
-- **Tests use a fake client:** I can test my logic without paying for API calls.
-
-**How to explain a mistake (pick your real one)**
-
-Many disagreements happen on **ambiguous tickets**, where two categories are both reasonable.
-For example, ticket 14 ("install Tableau") could be *Software* or *Service Request*, and ticket
-7 (webcam black only in Teams) could be *Hardware* or *Software*. The useful questions are:
-
-1. Was Claude actually wrong, or was my label debatable?
-2. What in the ticket text misled it?
-3. How would I fix it? Options include a clearer category definition, a few labeled examples in
-   the prompt (few-shot), a "confidence" field so unsure tickets go to a human, or allowing a
-   secondary category.
-
-**What I'd do next**
-
-- Use more tickets and have a second person label them, to measure how often humans agree.
-- Track accuracy per category, or build a confusion matrix.
-- Add confidence scores and send low-confidence tickets to a human.
-- Process tickets with the Batch API to cut cost.
-- Connect it to a real ticketing system like ServiceNow.
+- **Fixed category list + definitions in the prompt** — the model can't invent new categories.
+- **JSON output + validation** — LLM output is untrusted input; validate before storing.
+- **temperature = 0** — same ticket → same answer, results are repeatable.
+- **Retry once on bad output** — one bad reply doesn't crash the batch.
+- **Idempotent CLI** — skips already-classified tickets unless `--rerun` is passed.
+- **Tests use a fake client** — all 14 tests run without an API key.

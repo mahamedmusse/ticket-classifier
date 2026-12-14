@@ -1,0 +1,20 @@
+# Render Blueprint — deploys the IT Ticket Classifier as a free-tier web service.
+#
+# IMPORTANT: ANTHROPIC_API_KEY is NOT stored here.
+# After deploying, go to your Render service → Environment → Secret Files/Vars
+# and add ANTHROPIC_API_KEY manually.  It never touches this file or the repo.
+#
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: ticket-classifier
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false          # marks this as a secret; must be set in the dashboard
+      - key: PYTHON_VERSION
+        value: "3.11.0"
