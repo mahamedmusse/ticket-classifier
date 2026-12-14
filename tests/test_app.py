@@ -22,10 +22,16 @@ from app import app as flask_app, limiter  # noqa: E402
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _mock_response(category: str = "Software", summary: str = "Application crashes repeatedly."):
+def _mock_response(
+    category: str = "Software",
+    summary: str = "Application crashes repeatedly.",
+    steps: list = None,
+):
     """Build a fake anthropic response whose .content[0].text is valid JSON."""
+    if steps is None:
+        steps = ["Close and reopen the application.", "Restart your computer."]
     r = MagicMock()
-    r.content = [MagicMock(text=json.dumps({"category": category, "summary": summary}))]
+    r.content = [MagicMock(text=json.dumps({"category": category, "summary": summary, "steps": steps}))]
     return r
 
 
@@ -63,7 +69,7 @@ def mock_claude():
 # Tests
 # ---------------------------------------------------------------------------
 
-def test_valid_ticket_returns_category_and_summary(client, mock_claude):
+def test_valid_ticket_returns_category_summary_and_steps(client, mock_claude):
     resp = client.post(
         "/api/classify",
         data=json.dumps({"ticket_text": "My laptop screen went black after the update."}),
@@ -73,6 +79,7 @@ def test_valid_ticket_returns_category_and_summary(client, mock_claude):
     body = resp.get_json()
     assert body["category"] == "Software"
     assert body["summary"] == "Application crashes repeatedly."
+    assert body["steps"] == ["Close and reopen the application.", "Restart your computer."]
     assert "latency_ms" in body
 
 

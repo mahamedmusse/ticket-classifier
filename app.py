@@ -90,7 +90,7 @@ def api_classify():
 
     t0 = time.time()
     try:
-        category, summary = classify_ticket(_client, ticket_text)
+        category, summary, steps = classify_ticket(_client, ticket_text)
     except Exception as exc:
         app.logger.error("Classification failed: %s", exc)
         return jsonify({"error": "Classification failed. Please try again."}), 500
@@ -98,6 +98,7 @@ def api_classify():
     return jsonify({
         "category": category,
         "summary": summary,
+        "steps": steps,
         "latency_ms": int((time.time() - t0) * 1000),
     })
 

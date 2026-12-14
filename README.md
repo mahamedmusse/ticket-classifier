@@ -13,10 +13,11 @@ public web app (`app.py`).
 1. `tickets.csv` contains 20 fictional IT tickets, each pre-labelled by hand (`my_label`)
    as an independent answer key.
 2. `classify.py` (CLI) or `app.py` (web) sends each ticket to Claude and asks for JSON:
-   `{"category": ..., "summary": ...}`.
+   `{"category": ..., "summary": ..., "steps": [...]}`.
 3. The reply is validated: it must be JSON, the category must be one of 5 allowed values,
-   and the summary can't be empty.  If the reply is malformed it retries once.
-4. CLI results are saved in `tickets.db`; the web app returns JSON directly.
+   the summary can't be empty, and steps must be a list of 1-3 non-empty strings.
+   If the reply is malformed it retries once.
+4. CLI results are saved in `tickets.db` (steps stored as a JSON array); the web app returns JSON directly and the page shows the steps as a numbered list.
 5. `queries.sql` counts tickets by category, calculates accuracy, and lists mismatches.
 
 **Categories:** Hardware · Software · Network · Account Access · Service Request

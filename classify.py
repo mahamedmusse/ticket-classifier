@@ -34,8 +34,14 @@ Choose exactly ONE category:
 - Account Access: login, password, MFA, or permission problems
 - Service Request: asking for something new (equipment, software install, access for a new hire)
 
+Also suggest 2-3 short first steps the user can safely try while waiting for IT.
+Rules for steps:
+- Safe actions only: restarting apps, rebooting, checking cables, clearing a browser cache.
+- Never suggest opening hardware, deleting files, or changing security/account settings.
+- If nothing safe applies (e.g. a Service Request), return exactly one step: "Wait for IT to contact you."
+
 Reply with ONLY a JSON object, no other text:
-{{"category": "<one of {CATEGORIES}>", "summary": "<one sentence, max 15 words>"}}"""
+{{"category": "<one of {CATEGORIES}>", "summary": "<one sentence, max 15 words>", "steps": ["<step 1>", "<step 2>"]}}"""
 
 
 # ----------------------------------------------------------------- database
@@ -55,6 +61,11 @@ def setup_database(conn):
             classified_at   TEXT DEFAULT CURRENT_TIMESTAMP
         );
     """)
+    # Add steps column to databases created before this feature was added.
+    existing_cols = {row[1] for row in conn.execute("PRAGMA table_info(predictions)")}
+    if "steps" not in existing_cols:
+        conn.execute("ALTER TABLE predictions ADD COLUMN steps TEXT")
+        conn.commit()
 
 
 def load_tickets(conn, csv_path=CSV_PATH):
@@ -72,7 +83,7 @@ def ask_claude(client, ticket_text):
     """Send one ticket to Claude and return the raw text reply."""
     response = client.messages.create(
         model=MODEL,
-        max_tokens=150,
+        max_tokens=300,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": f"Ticket:\n{ticket_text}"}],
     )
@@ -80,18 +91,23 @@ def ask_claude(client, ticket_text):
 
 
 def parse_reply(reply):
-    """Turn Claude's reply into (category, summary). Raises ValueError if invalid."""
+    """Turn Claude's reply into (category, summary, steps). Raises ValueError if invalid."""
     start, end = reply.find("{"), reply.rfind("}")  # tolerate extra text around the JSON
     if start == -1 or end == -1:
         raise ValueError(f"No JSON found in reply: {reply!r}")
     data = json.loads(reply[start:end + 1])
     category = data.get("category", "").strip()
     summary = data.get("summary", "").strip()
+    steps = data.get("steps", [])
     if category not in CATEGORIES:
         raise ValueError(f"Invalid category: {category!r}")
     if not summary:
         raise ValueError("Empty summary")
-    return category, summary
+    if not isinstance(steps, list) or not (1 <= len(steps) <= 3):
+        raise ValueError(f"steps must be a list of 1-3 items, got: {steps!r}")
+    if not all(isinstance(s, str) and s.strip() for s in steps):
+        raise ValueError("Each step must be a non-empty string")
+    return category, summary, [s.strip() for s in steps]
 
 
 def classify_ticket(client, ticket_text, retries=1):
@@ -115,14 +131,17 @@ def classify_all(conn, client, rerun=False):
     for ticket_id, text in todo:
         t0 = time.time()
         try:
-            category, summary = classify_ticket(client, text)
+            category, summary, steps = classify_ticket(client, text)
         except Exception as err:  # one bad ticket should not stop the batch
             print(f"   #{ticket_id}: FAILED - {err}")
             continue
         latency = int((time.time() - t0) * 1000)
-        conn.execute("INSERT OR REPLACE INTO predictions (ticket_id, claude_category, summary, "
-                     "model, latency_ms) VALUES (?, ?, ?, ?, ?)",
-                     (ticket_id, category, summary, MODEL, latency))
+        conn.execute(
+            "INSERT OR REPLACE INTO predictions "
+            "(ticket_id, claude_category, summary, model, latency_ms, steps) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (ticket_id, category, summary, MODEL, latency, json.dumps(steps)),
+        )
         conn.commit()
         print(f"   #{ticket_id:>2}  {category:<16} {summary}")
 

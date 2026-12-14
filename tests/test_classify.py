@@ -28,7 +28,11 @@ class FakeClient:
         text = self.replies.pop(0) if self.replies else self.default
         return SimpleNamespace(content=[SimpleNamespace(text=text)])
 
-    default = json.dumps({"category": "Hardware", "summary": "Device problem."})
+    default = json.dumps({
+        "category": "Hardware",
+        "summary": "Device problem.",
+        "steps": ["Restart the device.", "Check all cable connections."],
+    })
 
 
 @pytest.fixture
@@ -44,27 +48,52 @@ def test_loads_20_labeled_tickets(conn):
 
 
 def test_parse_valid_reply_with_extra_text():
-    cat, summ = classify.parse_reply('Sure! {"category": "Network", "summary": "VPN drops."}')
-    assert (cat, summ) == ("Network", "VPN drops.")
+    reply = 'Sure! {"category": "Network", "summary": "VPN drops.", "steps": ["Restart the VPN client.", "Reboot your router."]}'
+    cat, summ, steps = classify.parse_reply(reply)
+    assert cat == "Network"
+    assert summ == "VPN drops."
+    assert steps == ["Restart the VPN client.", "Reboot your router."]
 
 
-@pytest.mark.parametrize("bad", ['{"category": "Printer", "summary": "x"}',
-                                 "I think this is hardware", '{"category": "Network", "summary": ""}'])
+@pytest.mark.parametrize("bad", [
+    # original cases — still invalid after the steps addition
+    '{"category": "Printer", "summary": "x"}',           # bad category (also missing steps)
+    "I think this is hardware",                            # no JSON at all
+    '{"category": "Network", "summary": ""}',             # empty summary
+    # new cases — invalid steps
+    '{"category": "Network", "summary": "VPN drops.", "steps": []}',
+    '{"category": "Network", "summary": "VPN drops.", "steps": "restart router"}',
+    '{"category": "Network", "summary": "VPN drops.", "steps": ["a", "b", "c", "d"]}',
+    '{"category": "Network", "summary": "VPN drops.", "steps": ["ok", ""]}',
+])
 def test_parse_rejects_invalid_replies(bad):
     with pytest.raises((ValueError, json.JSONDecodeError)):
         classify.parse_reply(bad)
 
 
 def test_retry_after_malformed_reply():
-    client = FakeClient(["not json", json.dumps({"category": "Software", "summary": "Excel crashes."})])
-    assert classify.classify_ticket(client, "Excel crashes") == ("Software", "Excel crashes.")
+    good = json.dumps({
+        "category": "Software",
+        "summary": "Excel crashes.",
+        "steps": ["Close and reopen Excel.", "Restart your computer."],
+    })
+    client = FakeClient(["not json", good])
+    result = classify.classify_ticket(client, "Excel crashes")
+    assert result == ("Software", "Excel crashes.", ["Close and reopen Excel.", "Restart your computer."])
     assert client.calls == 2
 
 
 def test_full_run_counts_accuracy_and_mismatches(conn):
     labels = [r[0] for r in conn.execute("SELECT my_label FROM tickets ORDER BY ticket_id")]
-    replies = [json.dumps({"category": l, "summary": "ok"}) for l in labels]
-    replies[6] = json.dumps({"category": "Hardware", "summary": "Webcam black in Teams."})  # one miss
+    replies = [
+        json.dumps({"category": l, "summary": "ok", "steps": ["Restart your device."]})
+        for l in labels
+    ]
+    replies[6] = json.dumps({
+        "category": "Hardware",
+        "summary": "Webcam black in Teams.",
+        "steps": ["Check the camera connection."],
+    })
     classify.classify_all(conn, FakeClient(replies))
 
     cols, rows = classify.run_query(conn, "accuracy")
@@ -75,8 +104,38 @@ def test_full_run_counts_accuracy_and_mismatches(conn):
     assert sum(n for _, n in counts) == 20
 
 
+def test_steps_saved_as_json_in_db(conn):
+    steps = ["Restart the device.", "Check cable connections."]
+    reply = json.dumps({"category": "Hardware", "summary": "Device broken.", "steps": steps})
+    classify.classify_all(conn, FakeClient([reply] + [
+        json.dumps({"category": "Hardware", "summary": "ok.", "steps": ["Restart."]})
+    ] * 19))
+    raw = conn.execute("SELECT steps FROM predictions WHERE ticket_id = 1").fetchone()[0]
+    assert json.loads(raw) == steps
+
+
 def test_already_classified_tickets_are_skipped(conn):
     client = FakeClient([])
     classify.classify_all(conn, client)
     classify.classify_all(conn, client)  # second run should do nothing
     assert client.calls == 20
+
+
+def test_setup_database_adds_steps_column_to_existing_db():
+    """setup_database must safely add the steps column to a pre-existing DB."""
+    conn = sqlite3.connect(":memory:")
+    # Create the old schema without steps
+    conn.executescript("""
+        CREATE TABLE tickets (ticket_id INTEGER PRIMARY KEY, ticket_text TEXT NOT NULL, my_label TEXT NOT NULL);
+        CREATE TABLE predictions (
+            ticket_id INTEGER PRIMARY KEY, claude_category TEXT NOT NULL,
+            summary TEXT NOT NULL, model TEXT NOT NULL,
+            latency_ms INTEGER, classified_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+    # Must not raise, and must add the column
+    classify.setup_database(conn)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(predictions)")}
+    assert "steps" in cols
+    # Calling again must also not raise (column already exists)
+    classify.setup_database(conn)
