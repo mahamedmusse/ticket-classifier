@@ -11,8 +11,20 @@ os.chdir(ROOT)
 import classify  # noqa: E402
 
 
+def _text_block(text):
+    return SimpleNamespace(type="text", text=text)
+
+def _thinking_block(thinking="Let me reason through this."):
+    return SimpleNamespace(type="thinking", thinking=thinking)
+
+
 class FakeClient:
-    """Mimics anthropic.Anthropic().messages.create with scripted replies."""
+    """Mimics anthropic.Anthropic().messages.create with scripted replies.
+
+    Each entry in `replies` is either a plain string (returned as a single
+    text block) or a list of SimpleNamespace blocks (returned as-is), which
+    lets tests simulate a thinking block preceding the text block.
+    """
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls = 0
@@ -25,8 +37,12 @@ class FakeClient:
         if unexpected:
             raise TypeError(f"Unexpected keyword arguments: {unexpected}")
         self.calls += 1
-        text = self.replies.pop(0) if self.replies else self.default
-        return SimpleNamespace(content=[SimpleNamespace(text=text)])
+        reply = self.replies.pop(0) if self.replies else self.default
+        if isinstance(reply, list):          # pre-built block list
+            content = reply
+        else:                                # plain text string → single text block
+            content = [_text_block(reply)]
+        return SimpleNamespace(content=content)
 
     default = json.dumps({
         "category": "Hardware",
@@ -139,3 +155,25 @@ def test_setup_database_adds_steps_column_to_existing_db():
     assert "steps" in cols
     # Calling again must also not raise (column already exists)
     classify.setup_database(conn)
+
+
+def test_ask_claude_handles_thinking_block():
+    """ask_claude must skip ThinkingBlocks and return only the text content."""
+    text = json.dumps({
+        "category": "Network",
+        "summary": "VPN keeps dropping.",
+        "steps": ["Restart the VPN client.", "Reboot your router."],
+    })
+    # Simulate a response where a thinking block precedes the text block
+    client = FakeClient([[_thinking_block("I should pick Network."), _text_block(text)]])
+    cat, summ, steps = classify.classify_ticket(client, "My VPN drops every hour.")
+    assert cat == "Network"
+    assert summ == "VPN keeps dropping."
+    assert steps == ["Restart the VPN client.", "Reboot your router."]
+
+
+def test_ask_claude_raises_if_no_text_block():
+    """ask_claude must raise ValueError when the response has no text block at all."""
+    client = FakeClient([[_thinking_block("thinking only, no text block")]])
+    with pytest.raises((ValueError, RuntimeError)):
+        classify.classify_ticket(client, "Some ticket.")

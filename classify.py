@@ -80,14 +80,22 @@ def load_tickets(conn, csv_path=CSV_PATH):
 
 # ------------------------------------------------------------------- Claude
 def ask_claude(client, ticket_text):
-    """Send one ticket to Claude and return the raw text reply."""
+    """Send one ticket to Claude and return the raw text reply.
+
+    Extended-thinking responses include ThinkingBlock objects before the
+    actual TextBlock.  We collect every block whose type is "text" and join
+    them; if none exist the response is unusable so we raise ValueError.
+    """
     response = client.messages.create(
         model=MODEL,
         max_tokens=300,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": f"Ticket:\n{ticket_text}"}],
     )
-    return response.content[0].text
+    text_parts = [block.text for block in response.content if block.type == "text"]
+    if not text_parts:
+        raise ValueError("Claude response contained no text block")
+    return "".join(text_parts)
 
 
 def parse_reply(reply):

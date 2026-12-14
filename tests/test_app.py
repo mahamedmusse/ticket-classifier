@@ -31,7 +31,7 @@ def _mock_response(
     if steps is None:
         steps = ["Close and reopen the application.", "Restart your computer."]
     r = MagicMock()
-    r.content = [MagicMock(text=json.dumps({"category": category, "summary": summary, "steps": steps}))]
+    r.content = [MagicMock(type="text", text=json.dumps({"category": category, "summary": summary, "steps": steps}))]
     return r
 
 
